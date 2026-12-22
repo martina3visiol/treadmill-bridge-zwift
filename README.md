@@ -16,6 +16,10 @@ A small macOS app that sits between a Bluetooth treadmill and Zwift, and can run
 - A treadmill that speaks the standard Bluetooth Fitness Machine Service (FTMS) and advertises a name starting with `FS-`. Other FTMS treadmills may work if you relax the name filter in `App/Link.swift`.
 - Zwift on another device (phone, tablet or computer) if you want the bridge.
 
+## Download
+
+A ready-made DMG is attached to each [release](../../releases/latest). Open it, drag **Treadmill Bridge** to Applications and open it with right-click → Open the first time: the app is not notarized by Apple, so macOS warns about an unidentified developer. If you prefer, build it yourself (below).
+
 ## Build and install
 
 ```sh
