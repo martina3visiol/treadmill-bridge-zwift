@@ -68,15 +68,20 @@ final class WorkoutRunner: ObservableObject {
     private var beeped: Set<Int> = [], beepBlock = -1
     private var startingPoint: ResumePoint?, baseTraveled = 0.0
     private var lastStep: Date?, lastGoodSpeed = 0.0, lostSince: Date?, lastRecover: Date?
-    private var resumeStartSent = false
+    private var resumeStartSent = false, resumeStartOK = false
     private var appStartedBelt = false     // true when the app sent the start command, false when you started the treadmill yourself
     private var resumeAt: Date?            // after a pause the speed climbs gradually from 3 km/h
     private var fastTimer: Timer?
     private let recorder = FitRecorder()
+    let free = FreeRun()                  // the free run: read-only, owns its own recording
 
     init(link: TreadmillLink) {
         self.link = link
         link.onSample = { [weak self] r, t in self?.tick(r, t) }
+        free.note = { [weak link] m in link?.note(m) }
+        free.resubscribe = { [weak link] in link?.resubscribe() }
+        free.reconnect = { [weak link] in link?.forceReconnect(pause: 10) }
+        free.onActiveChange = { [weak self] in self?.objectWillChange.send() }
         Cue.report = { [weak link] message in link?.note(message) }
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.second() }
         let f = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in self?.fast() }
@@ -84,8 +89,10 @@ final class WorkoutRunner: ObservableObject {
     }
 
     // MARK: start / stop
+    /// The free run: only reads the treadmill, never sends a command. Needs the treadmill connected.
+    func beginFreeRun() { guard !state.active, !free.active, link.connected else { return }; free.begin() }
     func begin(name: String, blocks list: [Block], from point: ResumePoint? = nil) {
-        guard !state.active else { return }
+        guard !state.active, !free.active else { return }
         guard !list.isEmpty, !(link.connected && link.reading.speed > 0) else {
             state = .aborted(list.isEmpty ? "The workout has no intervals." : "The belt is already moving."); return
         }
@@ -140,7 +147,7 @@ final class WorkoutRunner: ObservableObject {
     /// the app takes command and carries on. If it is still at rest after the 5 seconds, the app starts it (the console counts down first).
     func resume() {
         guard state == .paused, manual || (link.connected && link.reading.speed == 0) else { return }
-        state = .resuming; phaseStart = Date(); resumeCountdown = 5; resumeStartSent = false
+        state = .resuming; phaseStart = Date(); resumeCountdown = 5; resumeStartSent = false; resumeStartOK = false
         failures = 0; stoppedSince = nil; sentSpeed = -1; sentIncline = -1
         link.note("Resume: 5 s to press start on the treadmill, then the app starts the belt itself")
         // A tick each second like the interval countdown; with no treadmill the long sound marks the moment the clock runs again.
@@ -182,10 +189,10 @@ final class WorkoutRunner: ObservableObject {
                 if gap > 4, !dataLost {
                     dataLost = true; lostSince = t; lastRecover = nil
                     link.note("No treadmill data for 4 s: the belt is NOT stopped, the workout clock keeps going")
-                    Cue.play("taa"); link.resubscribe()
+                    Cue.play("taa"); link.diagnose(); link.resubscribe()
                 }
-                if dataLost, gap > 8, lastRecover == nil || Date().timeIntervalSince(lastRecover!) > 15 {
-                    lastRecover = Date(); link.note("Reconnecting to the treadmill…"); link.forceReconnect()
+                if dataLost, gap > 8, lastRecover == nil || Date().timeIntervalSince(lastRecover!) > 30 {
+                    lastRecover = Date(); link.note("Reconnecting to the treadmill (letting it go for 10 s first)…"); link.forceReconnect(pause: 10)
                 }
             }
         default: break
@@ -263,11 +270,21 @@ final class WorkoutRunner: ObservableObject {
                 guard ok else { self.finish(aborted: true, "The treadmill refused control."); return }
                 self.link.startBelt { ok in
                     guard self.state == .resuming else { return }
-                    if !ok { self.finish(aborted: true, "The treadmill refused to restart.") }
+                    if ok { self.resumeStartOK = true } else { self.finish(aborted: true, "The treadmill refused to restart.") }
                 }
             }
         }
-        if waited > 25 { finish(aborted: true, "The belt did not restart.") }
+        if waited > 25 {
+            // The treadmill accepted the start but sends nothing: do not end the workout for missing data. Go on by the clock and keep reconnecting.
+            if resumeStartOK, (lastSample ?? .distantPast) < phaseStart {
+                link.note("The treadmill accepted the start but sends no data: the workout goes on by the clock while the app reconnects")
+                state = .running; lastStep = Date(); resumeCountdown = 0
+                dataLost = true; lostSince = Date(); lastRecover = nil
+                Cue.play("taa")
+                return
+            }
+            finish(aborted: true, "The belt did not restart.")
+        }
     }
 
     private func launch() {
@@ -293,6 +310,7 @@ final class WorkoutRunner: ObservableObject {
 
     // MARK: every treadmill packet
     private func tick(_ r: Reading, _ now: Date) {
+        if free.active { free.tick(r, now); return }
         if manual { return }
         switch state {
         case .countdown, .starting:

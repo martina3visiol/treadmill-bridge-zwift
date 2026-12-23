@@ -75,7 +75,8 @@ struct ContentView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             header
-            if runner.state.active || isDone { runPanel }
+            if runner.free.active { FreeRunView(free: runner.free, onClose: { runner.free.close() }) }
+            else if runner.state.active || isDone { runPanel }
             else if let ed = vm.editor { WorkoutEditorView(model: ed, taken: plans.map { $0.workout.name }, onRun: { runEditor(ed) }, onClose: { vm.editor = nil }, onSaved: { Task { await load() } }) }
             else { workoutPanel }
             Spacer(minLength: 0)
@@ -145,7 +146,7 @@ struct ContentView: View {
             .padding(.horizontal, 9).padding(.vertical, 4).background(Capsule().fill(Color.gray.opacity(0.15)))
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain).disabled(runner.state.active)
+        .buttonStyle(.plain).disabled(runner.state.active || runner.free.active)
         .popover(isPresented: $vm.showTreadmills, arrowEdge: .bottom) { treadmillList }
     }
     private func listRow<C: View>(_ enabled: Bool = true, _ action: @escaping () -> Void, @ViewBuilder _ label: () -> C) -> some View {
@@ -216,6 +217,9 @@ struct ContentView: View {
                         else { Button { Task { await load() } } label: { Image(systemName: "arrow.clockwise") }.help("Refresh") }
                         Button { vm.editor = EditorModel(name: "New workout", text: newWorkoutTemplate, isNew: true) } label: { Image(systemName: "plus") }.help("New workout")
                     }
+                    Button { runner.beginFreeRun() } label: { Label("Free run", systemImage: "figure.run").frame(maxWidth: .infinity) }
+                        .buttonStyle(.bordered).controlSize(.large).disabled(!link.connected)
+                        .help(link.connected ? "Only reads the treadmill and records: it sends nothing to it" : "Connect the treadmill first")
                     ScrollView {
                         VStack(spacing: 10) {
                             ForEach(plans.indices.filter { !plans[$0].workout.id.hasPrefix("local:") }, id: \.self) { i in

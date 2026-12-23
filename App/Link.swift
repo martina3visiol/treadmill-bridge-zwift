@@ -79,6 +79,7 @@ final class TreadmillLink: NSObject, ObservableObject, CBCentralManagerDelegate,
 
     private var central: CBCentralManager!
     private var real: CBPeripheral?
+    private var reconnectPause = 2.0     // seconds to stay away after a disconnect before looking again
     private var realControl: CBCharacteristic?
     private var realData: CBCharacteristic?
     var needsControl = false                      // true after a reconnection: control must be requested again
@@ -203,7 +204,8 @@ final class TreadmillLink: NSObject, ObservableObject, CBCentralManagerDelegate,
         real = nil; connected = false; realControl = nil; realData = nil; needsControl = true; pendingOp = nil; onResponse = nil; limitsText = ""
         reading = Reading(); lastSampleAt = nil
         note("Treadmill disconnected, looking again…")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.scan() }
+        let wait = reconnectPause; reconnectPause = 2
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { self.scan() }
     }
     func peripheral(_ p: CBPeripheral, didDiscoverServices error: Error?) {
         if let s = p.services?.first(where: { $0.uuid == ftms }) { p.discoverCharacteristics([dataUUID, controlUUID], for: s) }
@@ -309,7 +311,16 @@ final class TreadmillLink: NSObject, ObservableObject, CBCentralManagerDelegate,
         p.setNotifyValue(false, for: c); p.setNotifyValue(true, for: c)
     }
     /// Drops the connection so that the app's own reconnection starts from scratch.
-    func forceReconnect() { if let p = real { central.cancelPeripheralConnection(p) } }
+    func forceReconnect(pause: Double = 2) { reconnectPause = pause; if let p = real { central.cancelPeripheralConnection(p) } }
+    /// For the log, when the data stops: how the link looks from here.
+    func diagnose() {
+        let state = real.map { $0.state == .connected ? "connected" : "not connected" } ?? "no treadmill held"
+        note("Link: \(state), Zwift subscribers \(zwiftSubscribers), Bluetooth \(bluetoothOn ? "on" : "off")")
+        real?.readRSSI()
+    }
+    func peripheral(_ p: CBPeripheral, didReadRSSI RSSI: NSNumber, error: Error?) {
+        if error == nil { note("Signal from the treadmill: \(RSSI) dBm") }
+    }
     func startBelt(_ done: @escaping (Bool) -> Void) { send([0x07], done) }
     func setSpeed(_ kmh: Double, _ done: @escaping (Bool) -> Void) {
         let v = UInt16((min(max(kmh, Limits.minSpeed), Limits.maxSpeed) * 100).rounded()); send([0x02, UInt8(v & 0xff), UInt8(v >> 8)], done)

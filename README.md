@@ -5,6 +5,7 @@ A small macOS app that sits between a Bluetooth treadmill and Zwift, and can run
 - **Bridge:** it connects to the treadmill over Bluetooth (FTMS) and shows it to Zwift as a virtual treadmill, so Zwift gets your real speed and incline.
 - **Workouts:** it runs a workout by setting the belt speed and incline interval by interval, with a countdown, sounds before each change, pause/resume and skip.
 - **Intervals.icu (optional):** it reads your planned running workouts, can save new or edited ones back, and keeps your pace zones to colour the workout profile.
+- **Free run:** a read-only mode that shows the treadmill's live numbers (distance, time, pace, speed, incline, heart rate) and records the activity without sending anything to the treadmill.
 - **Recording:** it writes a FIT activity file of what the belt actually did, so the session survives even if Zwift fails.
 
 > **Safety.** The app can start and move the belt. It only does so when you press Start, and the Stop on the treadmill console always works. Use it at your own risk, stand on the side rails while the belt starts, and test with the belt empty first.
@@ -38,6 +39,10 @@ macOS asks for the Bluetooth permission on first launch.
 2. Open **Name and limits…** to give it a nickname and set the speed range and maximum incline the app may command. The values the treadmill reports are offered as the suggestion.
 3. For Zwift: pair the device that shows up under this Mac's name (the virtual treadmill) as your treadmill or speed source.
 4. Load a workout (a preset, one from Intervals.icu, or one you write in the editor) and press Start.
+
+### Free run
+
+**Free run** (above the workout list, needs the treadmill connected) only reads the treadmill: no command is ever sent, so you start, stop and set the belt from its console. The activity begins when the belt first moves, the clock counts only while it moves, and **END ACTIVITY** closes the recording and writes the FIT file without touching the belt. Click the **Avg pace** cell (the RESET chip) to zero the average from that moment; the totals stay, the cell shows when the average started, you have 3 seconds to undo, and a lap is added to the FIT file. If the treadmill stops sending data the screen warns you, the clock keeps going and the app reconnects by itself.
 
 ### Disconnecting on purpose
 
